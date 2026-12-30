@@ -75,8 +75,10 @@ node .claude/skills/pm/relay.mjs plan <slug>
 3. **使用者同意後**才在 worktree commit。push、開 PR、合併各自都要使用者同意。
 4. 只關閉這次接力開的分頁，handle 記在 `<slug>.log.md` 每一段的「分頁」：`orca terminal close --terminal <handle> --tab`
 
-分支合併後才移除 worktree。Orca 會拒絕移除有未 commit 變更的 worktree，也只刪除已合併的分支；被拒絕就回報使用者，不要加 `--force`：
+合併一律用 `git merge --no-ff`，每個 commit 都要保留：不要 squash、rebase、amend，也不要刪除分支。`<slug>.log.md` 含本機路徑，不要 commit。
+
+合併完成後就移除 worktree，不必再問。先確認 commit 都已進 `main`（`git merge-base --is-ancestor feat/<slug> main`），刪掉 `<slug>.log.md`，再執行下面的指令；它會保留分支，不要加 `--delete-branch`。如果因為還有未 commit 的內容被拒絕，就回報使用者，不要加 `--force`：
 
 ```
-orca worktree rm --worktree "path:<worktree 的絕對路徑>" --delete-branch
+orca worktree rm --worktree "path:<worktree 的絕對路徑>"
 ```

@@ -1,6 +1,6 @@
-// 跑一關、檢查產出、開下一關的分頁，需要 PM 處理時寄信叫醒它。
-// PM 派工：node .claude/skills/pm/relay.mjs <plan|test|code> <slug> [輪次]
-// 分頁內由腳本自己呼叫，最後多帶一個 PM 的 terminal handle。
+// Runs one gate, checks its output and opens the next gate's tab. Mails the PM to wake it when it has to act.
+// Started by the PM: node .claude/skills/pm/relay.mjs <plan|test|code> <slug> [round]
+// Inside a tab the script calls itself, with the PM's terminal handle as an extra last argument.
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,8 +15,8 @@ const SKILL = fileURLToPath(new URL('.', import.meta.url));
 const ROOT = resolve(SKILL, '../../..');
 const OPENSPEC = 'node_modules/@fission-ai/openspec/bin/openspec.js';
 
-// 對話不留存（codex 用 --ephemeral，agy 沒有這種參數），否則 Orca 可能用略過權限的方式把它重新打開
-// 指令工具在 macOS 叫 Bash、在 Windows 叫 PowerShell，所以 tools 兩個都列
+// Sessions are not kept (codex uses --ephemeral, agy has no such flag), or Orca might reopen them with permissions bypassed
+// The shell tool is called Bash on macOS and PowerShell on Windows, so tools lists both
 const claudeArgs = (tools, allowed, model, prompt) => [
   '-p', '--no-session-persistence', '--disable-slash-commands', '--strict-mcp-config', '--mcp-config', join(SKILL, 'mcp.json'),
   '--tools', tools, '--allowedTools', allowed, '--permission-mode', 'dontAsk', ...model, prompt,
@@ -30,7 +30,7 @@ const codexArgs = (model, prompt) => [
 
 export function command(gate, slug) {
   const file = join(SKILL, 'gates', `${gate}.md`);
-  if (!existsSync(file)) throw new Error(`沒有這一關：${gate}`);
+  if (!existsSync(file)) throw new Error(`No such gate: ${gate}`);
   const prompt = readFileSync(file, 'utf8').replaceAll('{{slug}}', slug);
   const cwd = join(ROOT, '.worktrees', slug);
   return {
@@ -38,7 +38,7 @@ export function command(gate, slug) {
       'Read,Grep,Glob,Bash,PowerShell,Edit,Write,WebSearch,WebFetch',
       `Edit(openspec/changes/${slug}/**),Bash(npm run spec:check),PowerShell(npm run spec:check),WebSearch,WebFetch,mcp__context7__*`,
       ['--model', 'claude-opus-5-6', '--effort', 'high'], prompt) },
-    // agy 對每個資料夾分別詢問信任，所以從 repo 根目錄啟動
+    // agy asks for trust per folder, so start it from the repo root
     'plan-review': { cmd: 'agy', cwd: ROOT, args: [
       '--mode', 'plan', '--settings', join(SKILL, 'agy-plan-review.json'), '--model', 'gemini-4-carbon-high', '-p', prompt] },
     test: { cmd: 'codex', cwd, args: codexArgs('gpt-6.2-sol', prompt) },
@@ -51,7 +51,7 @@ export function command(gate, slug) {
 export const verdictOf = (reply) =>
   reply.trim().split('\n').at(-1).match(/^\W*((?:PLAN|TEST|CODE|VERDICT): [A-Z_]+)\W*$/)?.[1];
 
-// 回傳 [下一關, 輪次]；null 代表停下來交給 PM
+// Returns [next gate, round]; null means stop and hand over to the PM
 export function next(gate, round, verdict) {
   const to = {
     'plan PLAN: READY': ['plan-review', round],
@@ -71,14 +71,14 @@ export function inScope(gate, slug, file) {
   const change = `openspec/changes/${slug}/`;
   if (gate === 'plan') return file.startsWith(change) && file !== `${change}proposal.md`;
   if (gate === 'test') return file.startsWith('test/');
-  // code 不能改測試、規格，以及約束 agent 自己的設定
+  // code cannot change tests, specs or the settings that constrain the agent itself
   if (gate === 'code') return !/^((test|openspec|\.claude|\.codex|\.agents)\/|(AGENTS\.md|CLAUDE\.md|\.mcp\.json)$)/.test(file);
   return false;
 }
 
 const git = (cwd, args, env) => execFileSync('git', args, { cwd, env: { ...process.env, ...env }, encoding: 'utf8', stdio: 'pipe' });
 
-// 用暫時的 index 把目前的檔案（含未追蹤）存成 git tree，比對前後兩個 tree 就知道改了什麼
+// Saves the current files (untracked included) as a git tree through a temporary index; comparing two trees shows what changed
 export function snapshot(cwd) {
   const GIT_INDEX_FILE = join(tmpdir(), `relay-${process.pid}.index`);
   try {
@@ -95,18 +95,18 @@ export const changed = (cwd, from, to) =>
 export const scenariosIn = (spec) =>
   [...spec.matchAll(/^#### Scenario:[ \t]*(.+?)\s*$/gm)].map((m) => m[1]).filter((name) => !name.startsWith('[UI]'));
 
-// 測試自己印的字也會變成「# 」開頭，所以取最後一個，那才是總結
+// Text printed by the tests also starts with "# ", so take the last match, which is the summary
 const count = (tap, name) => Number([...tap.matchAll(new RegExp(`^# ${name} (\\d+)`, 'gm'))].at(-1)?.[1] ?? 0);
 
 export function redProblem(tap) {
-  if (!count(tap, 'tests')) return '測試沒有跑起來';
-  return count(tap, 'fail') ? undefined : '還沒實作就通過，沒有測到新行為';
+  if (!count(tap, 'tests')) return 'the tests did not run';
+  return count(tap, 'fail') ? undefined : 'passed before the implementation, so no new behavior is tested';
 }
 
 export function greenProblem(tap) {
-  if (!count(tap, 'tests')) return '測試沒有跑起來';
+  if (!count(tap, 'tests')) return 'the tests did not run';
   const bad = ['fail', 'cancelled', 'skipped', 'todo'].filter((n) => count(tap, n)).map((n) => `${n} ${count(tap, n)}`);
-  return bad.length ? `測試沒有全部通過：${bad.join('、')}` : undefined;
+  return bad.length ? `not all tests passed: ${bad.join(', ')}` : undefined;
 }
 
 const attempt = (cmd, args, cwd) =>
@@ -115,7 +115,7 @@ const attempt = (cmd, args, cwd) =>
     (e) => ({ ok: false, output: `${e.stdout ?? ''}${e.stderr ?? ''}` || e.message }),
   );
 
-// 測試是 agent 寫的，還沒經過審查，所以放在 Codex 沙箱內執行
+// The tests were written by an agent and not reviewed yet, so run them inside the Codex sandbox
 const runTests = (cwd, files) =>
   attempt('codex', ['sandbox', '-P', ':workspace', '--', 'node', '--test', '--test-reporter=tap', files], cwd);
 
@@ -133,27 +133,27 @@ export async function check(gate, slug, cwd) {
   }
   if (gate === 'code') {
     const { ok, output } = await runTests(cwd, 'test/**/*.test.js');
-    const problem = greenProblem(output) ?? (ok ? undefined : '測試的結束代碼不是 0');
-    return { ok: !problem, report: `${problem ?? '綠燈：測試全部通過'}\n\n${quote(output)}` };
+    const problem = greenProblem(output) ?? (ok ? undefined : 'the test run exited with a non-zero code');
+    return { ok: !problem, report: `${problem ?? 'green: all tests passed'}\n\n${quote(output)}` };
   }
 
   const change = join(cwd, 'openspec', 'changes', slug);
   const names = filesIn(join(change, 'specs'), '.md').flatMap((f) => scenariosIn(readFileSync(f, 'utf8')));
   const source = filesIn(join(cwd, 'test'), '.test.js').map((f) => readFileSync(f, 'utf8')).join('\n');
-  const problems = names.filter((name) => !source.includes(name)).map((name) => `沒有對應的測試：${name}`);
+  const problems = names.filter((name) => !source.includes(name)).map((name) => `no matching test: ${name}`);
   const files = changed(cwd, 'HEAD', snapshot(cwd)).filter((f) => /^test\/.*\.test\.js$/.test(f) && existsSync(join(cwd, f)));
-  if (names.length && !files.length) problems.push('沒有新增或修改測試');
+  if (names.length && !files.length) problems.push('no tests were added or changed');
 
-  // code 關跑過之後，補的測試可能一寫就通過，只記錄結果
+  // Once the code gate has run, added tests may pass right away, so only record the result
   const log = join(change, 'relay.log.md');
   const implemented = existsSync(log) && /^## code-r/m.test(readFileSync(log, 'utf8'));
   const results = [];
   for (const file of files) {
     const syntax = await attempt(process.execPath, ['--check', file], cwd);
     const { output } = syntax.ok ? await runTests(cwd, file) : syntax;
-    const problem = syntax.ok ? redProblem(output) : '語法錯誤';
-    if (problem && !(implemented && syntax.ok)) problems.push(`${file}：${problem}`);
-    results.push(`${file}：${problem ?? '紅燈，測試失敗'}\n\n${quote(output)}`);
+    const problem = syntax.ok ? redProblem(output) : 'syntax error';
+    if (problem && !(implemented && syntax.ok)) problems.push(`${file}: ${problem}`);
+    results.push(`${file}: ${problem ?? 'red, the tests fail'}\n\n${quote(output)}`);
   }
   return { ok: !problems.length, report: [...problems.map((p) => `- ${p}`), ...results].join('\n\n') };
 }
@@ -164,14 +164,14 @@ const open = (gate, slug, round, pm) =>
   orca('terminal', 'create', '--worktree', 'active', '--title', `${gate}-r${round}`,
     '--command', `node .claude/skills/pm/relay.mjs ${gate} ${slug} ${round} ${pm}`).terminal.handle;
 
-// 任何信都會叫醒 PM，所以只在輪到 PM 時寄；例行交棒只寫進 log
+// Any mail wakes the PM, so send one only when it is the PM's turn; routine handovers are only written to the log
 const mail = (pm, subject, body) =>
   orca('orchestration', 'send', '--to', pm, '--type', 'handoff', '--subject', subject, '--body', body);
 
 function run({ cmd, args, cwd }) {
   return new Promise((done) => {
     let reply = '';
-    // shortcut: 只找得到原生執行檔，Windows 上用 npm 裝的 .cmd 版 CLI 要改成完整路徑
+    // shortcut: finds only native executables; a CLI installed by npm as .cmd on Windows needs its full path here
     const child = spawn(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'inherit'] });
     child.stdout.setEncoding('utf8').on('data', (s) => { reply += s; process.stdout.write(s); });
     child.on('error', (e) => done({ reply: String(e), code: 1 }));
@@ -183,57 +183,57 @@ async function relay(gate, slug, round, pm) {
   const name = `${gate}-r${round}`;
   const cwd = join(ROOT, '.worktrees', slug);
   const log = join('.worktrees', slug, 'openspec', 'changes', slug, 'relay.log.md');
-  process.on('SIGINT', () => {}); // 按 Ctrl+C 只中斷 agent，這裡還要通知 PM
-  setTimeout(() => mail(pm, `${slug} ${name}: 已跑 ${REMIND_MINUTES} 分鐘`, '還沒結束，請看一下分頁。'),
+  process.on('SIGINT', () => {}); // Ctrl+C interrupts only the agent; this process still has to notify the PM
+  setTimeout(() => mail(pm, `${slug} ${name}: running for ${REMIND_MINUTES} minutes`, 'Not finished yet. Please check the tab.'),
     REMIND_MINUTES * 60_000).unref();
 
-  console.log(`[relay] ${slug} ${name} 開始`);
+  console.log(`[relay] ${slug} ${name} started`);
   const before = snapshot(cwd);
   const { reply, code } = await run(command(gate, slug));
-  let verdict = code === 0 ? verdictOf(reply) ?? '沒有結論' : `執行失敗 (exit ${code})`;
+  let verdict = code === 0 ? verdictOf(reply) ?? 'no verdict' : `run failed (exit ${code})`;
   let report = '';
   const stray = changed(cwd, before, snapshot(cwd)).filter((f) => !inScope(gate, slug, f));
   if (stray.length) {
     verdict = 'CHECK: OUT_OF_SCOPE';
-    report = `改了不屬於這一關的檔案：${stray.join('、')}。改之前的內容在 git tree ${before}。`;
+    report = `Changed files that do not belong to this gate: ${stray.join(', ')}. Their previous contents are in git tree ${before}.`;
   } else if (verdict === READY[gate]) {
-    console.log('\n[relay] 自動檢查');
+    console.log('\n[relay] automatic checks');
     const result = await check(gate, slug, cwd);
     report = result.report;
     if (!result.ok) verdict = 'CHECK: FAILED';
   }
-  appendFileSync(join(ROOT, log), `## ${name}：${verdict}\n\n分頁：${process.env.ORCA_TERMINAL_HANDLE}\n\n${reply.trim()}\n\n${report && `### 自動檢查\n\n${report}\n\n`}`);
+  appendFileSync(join(ROOT, log), `## ${name}: ${verdict}\n\nTab: ${process.env.ORCA_TERMINAL_HANDLE}\n\n${reply.trim()}\n\n${report && `### Automatic checks\n\n${report}\n\n`}`);
 
   let to = next(gate, round, verdict);
   try {
     if (to) open(to[0], slug, to[1], pm);
   } catch (e) {
     to = null;
-    verdict += `，但開不了下一關：${e.message}`;
+    verdict += `, but the next gate could not be opened: ${e.message}`;
   }
-  if (!to) mail(pm, `${slug} ${name}: ${verdict}`, `輪到 PM 處理，完整回覆在 ${log}`);
+  if (!to) mail(pm, `${slug} ${name}: ${verdict}`, `It is the PM's turn. The full reply is in ${log}`);
   console.log(`\n[relay] ${verdict} → ${to ? `${to[0]}-r${to[1]}` : 'PM'}`);
-  // 回覆已寫進 log，分頁用完就關；沒有結論時留著畫面給 PM 找原因
+  // The reply is in the log, so close the tab; without a verdict, keep the screen so the PM can find the cause
   if (code === 0 && verdictOf(reply)) orca('terminal', 'close', '--terminal', process.env.ORCA_TERMINAL_HANDLE, '--tab');
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [gate, slug, round = '1', pm] = process.argv.slice(2);
-  // slug 會進到終端機指令，只收安全字元
-  if (!/^[a-z0-9-]+$/.test(slug ?? '') || !/^[1-9]\d*$/.test(round)) throw new Error('用法：relay.mjs <關卡> <slug> [輪次]');
-  command(gate, slug); // 關卡名稱打錯時在這裡就報錯
-  for (const [file, todo] of [[`openspec/changes/${slug}/proposal.md`, '先寫需求'], [OPENSPEC, '先在 worktree 執行 npm ci']]) {
-    if (!existsSync(join(ROOT, '.worktrees', slug, file))) throw new Error(`沒有 .worktrees/${slug}/${file}，${todo}`);
+  // The slug ends up in a terminal command, so accept only safe characters
+  if (!/^[a-z0-9-]+$/.test(slug ?? '') || !/^[1-9]\d*$/.test(round)) throw new Error('Usage: relay.mjs <gate> <slug> [round]');
+  command(gate, slug); // fails here if the gate name is mistyped
+  for (const [file, todo] of [[`openspec/changes/${slug}/proposal.md`, 'write the requirements first'], [OPENSPEC, 'run npm ci in the worktree first']]) {
+    if (!existsSync(join(ROOT, '.worktrees', slug, file))) throw new Error(`Missing .worktrees/${slug}/${file}: ${todo}`);
   }
   process.env.OPENSPEC_TELEMETRY = '0';
   if (pm) {
     await relay(gate, slug, Number(round), pm).catch((e) => {
-      mail(pm, `${slug} ${gate}-r${round}: relay 出錯`, e.message);
+      mail(pm, `${slug} ${gate}-r${round}: relay error`, e.message);
       throw e;
     });
   } else if (process.env.ORCA_TERMINAL_HANDLE) {
     console.log(open(gate, slug, round, process.env.ORCA_TERMINAL_HANDLE));
   } else {
-    throw new Error('請從 Orca 的分頁執行');
+    throw new Error('Run this from an Orca tab');
   }
 }

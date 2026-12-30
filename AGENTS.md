@@ -1,10 +1,10 @@
-# 共用規則
+# Shared rules
 
-Claude Code、Codex、Antigravity 都會讀這份檔案。
+Claude Code, Codex and Antigravity all read this file.
 
-- 使用繁體中文（zh-TW）溝通；程式碼識別字與技術名詞保留原文。
-- 你的角色與範圍以啟動時的指示為準，只做被指派的事。
-- SDD：系統行為以 `openspec/specs/` 為準。要改變行為，先在 `openspec/changes/` 改規格，再改程式。
-- TDD：先有依規格寫好、而且會失敗的測試，才寫實作。
-- 只有 PM 可以 commit。push、開 PR、合併都需要使用者同意。
-- 回報測試結果時附上實際輸出；沒跑就說沒跑。
+- Communicate in Traditional Chinese (zh-TW). Keep code identifiers and technical terms in their original form.
+- Your role and scope are set by the instructions you were started with. Do only what you are assigned.
+- SDD: `openspec/specs/` is the source of truth for system behavior. To change behavior, change the spec in `openspec/changes/` first, then the code.
+- TDD: write the implementation only after there are tests that follow the spec and fail.
+- Only the PM may commit. Pushing, opening a PR and merging all need the user's approval.
+- Include the actual output when you report test results. If you did not run them, say so.

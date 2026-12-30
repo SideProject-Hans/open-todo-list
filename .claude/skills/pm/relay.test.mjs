@@ -1,4 +1,4 @@
-// 執行：node --test .claude/skills/pm/relay.test.mjs
+// Run: node --test .claude/skills/pm/relay.test.mjs
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { changed, command, greenProblem, inScope, next, redProblem, scenariosIn, snapshot, verdictOf } from './relay.mjs';
 
-test('通過就往下一關，要求修改就退回並加一輪', () => {
+test('moves to the next gate on approval, goes back one round later when changes are requested', () => {
   assert.deepEqual(next('plan', 1, 'PLAN: READY'), ['plan-review', 1]);
   assert.deepEqual(next('plan-review', 1, 'VERDICT: CHANGES_REQUESTED'), ['plan', 2]);
   assert.deepEqual(next('test', 1, 'TEST: READY'), ['code', 1]);
@@ -16,12 +16,12 @@ test('通過就往下一關，要求修改就退回並加一輪', () => {
   assert.deepEqual(next('code-review', 1, 'VERDICT: TESTS_REQUESTED'), ['test', 2]);
 });
 
-test('自動檢查沒過就重做同一關', () => {
+test('reruns the same gate when the automatic checks fail', () => {
   for (const gate of ['plan', 'test', 'code']) assert.deepEqual(next(gate, 1, 'CHECK: FAILED'), [gate, 2]);
   assert.equal(next('code', 3, 'CHECK: FAILED'), null);
 });
 
-test('需要人決定時停下來交給 PM', () => {
+test('stops and hands over to the PM when a person has to decide', () => {
   assert.equal(next('plan', 1, 'PLAN: NEEDS_INPUT'), null);
   assert.equal(next('plan-review', 1, 'VERDICT: APPROVED'), null);
   assert.equal(next('test', 1, 'TEST: BLOCKED'), null);
@@ -29,31 +29,31 @@ test('需要人決定時停下來交給 PM', () => {
   assert.equal(next('code-review', 1, 'VERDICT: APPROVED'), null);
   assert.equal(next('code-review', 1, 'VERDICT: BLOCKED'), null);
   assert.equal(next('plan-review', 3, 'VERDICT: CHANGES_REQUESTED'), null);
-  assert.equal(next('code', 1, '執行失敗 (exit 1)'), null);
+  assert.equal(next('code', 1, 'run failed (exit 1)'), null);
   assert.equal(next('code', 1, 'PLAN: READY'), null);
   assert.equal(next('code', 1, 'CHECK: OUT_OF_SCOPE'), null);
 });
 
-test('只認最後一行的結論', () => {
-  assert.equal(verdictOf('問題一\r\n\r\nVERDICT: APPROVED\r\n'), 'VERDICT: APPROVED');
+test('accepts a verdict only on the last line', () => {
+  assert.equal(verdictOf('Issue one\r\n\r\nVERDICT: APPROVED\r\n'), 'VERDICT: APPROVED');
   assert.equal(verdictOf('**PLAN: READY**'), 'PLAN: READY');
   assert.equal(verdictOf('TEST: READY'), 'TEST: READY');
-  assert.equal(verdictOf('VERDICT: APPROVED\n不過還有一點'), undefined);
-  assert.equal(verdictOf('最後一行只寫 VERDICT: APPROVED 或 VERDICT: CHANGES_REQUESTED'), undefined);
+  assert.equal(verdictOf('VERDICT: APPROVED\nOne more thing'), undefined);
+  assert.equal(verdictOf('VERDICT: APPROVED or VERDICT: CHANGES_REQUESTED'), undefined);
   assert.equal(verdictOf('CHECK: FAILED'), undefined);
   assert.equal(verdictOf(''), undefined);
 });
 
-test('每一關都有自己的提示詞，而且換掉了 slug', () => {
+test('every gate has its own prompt with the slug filled in', () => {
   for (const gate of ['plan', 'plan-review', 'test', 'code', 'code-review']) {
     const prompt = command(gate, 'demo').args.at(-1);
     assert.match(prompt, /openspec\/changes\/demo\//, gate);
     assert.doesNotMatch(prompt, /\{\{/, gate);
   }
-  assert.throws(() => command('nope', 'demo'), /沒有這一關/);
+  assert.throws(() => command('nope', 'demo'), /No such gate/);
 });
 
-test('每一關只能改自己負責的檔案', () => {
+test('every gate can change only the files it is responsible for', () => {
   const allowed = {
     plan: ['openspec/changes/demo/design.md', 'openspec/changes/demo/specs/todo/spec.md'],
     'plan-review': [],
@@ -68,32 +68,32 @@ test('每一關只能改自己負責的檔案', () => {
   }
 });
 
-test('列出要自動測試的 Scenario，略過 [UI]', () => {
+test('lists the Scenarios to test automatically and skips [UI]', () => {
   assert.deepEqual(
-    scenariosIn('#### Scenario: 空白標題被拒絕\r\n- **WHEN** x\r\n#### Scenario: [UI] 拖曳卡片\r\n#### Scenario:  改名 \n'),
-    ['空白標題被拒絕', '改名'],
+    scenariosIn('#### Scenario: Blank title is rejected\r\n- **WHEN** x\r\n#### Scenario: [UI] Drag a card\r\n#### Scenario:  Rename \n'),
+    ['Blank title is rejected', 'Rename'],
   );
 });
 
 const tap = ({ tests = 2, fail = 0, skipped = 0, todo = 0 }) =>
   `# tests ${tests}\n# suites 0\n# pass ${tests - fail}\n# fail ${fail}\n# cancelled 0\n# skipped ${skipped}\n# todo ${todo}\n`;
 
-test('紅燈：測試真的執行而且失敗才算數', () => {
+test('red: counts only when the tests really ran and failed', () => {
   assert.equal(redProblem(tap({ fail: 1 })), undefined);
-  assert.match(redProblem(tap({ fail: 0 })), /通過/);
-  assert.match(redProblem('spawn codex ENOENT'), /沒有跑起來/);
+  assert.match(redProblem(tap({ fail: 0 })), /passed before/);
+  assert.match(redProblem('spawn codex ENOENT'), /did not run/);
 });
 
-test('綠燈：全部通過，而且沒有略過任何測試', () => {
+test('green: every test passed and none were skipped', () => {
   assert.equal(greenProblem(tap({})), undefined);
   assert.match(greenProblem(tap({ fail: 1 })), /fail 1/);
   assert.match(greenProblem(tap({ skipped: 1 })), /skipped 1/);
   assert.match(greenProblem(tap({ todo: 1 })), /todo 1/);
-  assert.match(greenProblem(tap({ tests: 0 })), /沒有跑起來/);
-  assert.match(greenProblem('spawn codex ENOENT'), /沒有跑起來/);
+  assert.match(greenProblem(tap({ tests: 0 })), /did not run/);
+  assert.match(greenProblem('spawn codex ENOENT'), /did not run/);
 });
 
-test('快照找得出新增、修改、刪除的檔案，不動到 git index', (t) => {
+test('a snapshot finds added, changed and deleted files without touching the git index', (t) => {
   const cwd = mkdtempSync(join(tmpdir(), 'relay-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });

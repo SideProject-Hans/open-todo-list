@@ -28,7 +28,7 @@ plan ⇄ plan-review → PM（使用者同意規格）→ test → code ⇄ code
                                             ↑___________________|  測試抓不到的錯誤，先補測試
 ```
 
-- 每關在自己的分頁跑完就結束，`relay.mjs` 讀最後一行的結論並執行自動檢查，通過才開下一關的分頁。檢查沒過就帶著結果重做同一關。退回重做也是新分頁、新 agent，輪次加一。
+- 每關在自己的分頁跑完就結束，`relay.mjs` 讀最後一行的結論並執行自動檢查，通過才開下一關的分頁。有結論的分頁會自動關閉，沒有結論或執行失敗的會留著給你看原因。檢查沒過就帶著結果重做同一關。退回重做也是新分頁、新 agent，輪次加一。
 - 各關的完整回覆與檢查結果依序記在 `openspec/changes/<slug>/relay.log.md`，下一關從那裡讀審查意見。
 - 例行交棒只寫進紀錄檔，輪到 PM 處理時才寄信叫醒你。
 
@@ -80,7 +80,7 @@ node .claude/skills/pm/relay.mjs plan <slug>
 | `code-review` `APPROVED` | 進入驗收 |
 | 第 3 輪仍 `CHANGES_REQUESTED`、`TESTS_REQUESTED` 或 `CHECK: FAILED` | 整理卡住的原因與雙方分歧，請使用者決定 |
 | `CHECK: OUT_OF_SCOPE` | 看 `relay.log.md` 列出的檔案與內容，向使用者說明，還原後用下一個輪次重跑該關 |
-| `沒有結論`、`執行失敗`、`relay 出錯` | 看該分頁的畫面找原因，說明後再決定是否重跑 |
+| `沒有結論`、`執行失敗`、`relay 出錯` | 看該分頁的畫面找原因，看完關閉分頁，說明後再決定是否重跑 |
 | `已跑 30 分鐘` | 看畫面，還在動就繼續等，不要重複啟動 |
 
 重跑時把輪次加一，例如 `node .claude/skills/pm/relay.mjs code <slug> 2`。使用者直接關掉分頁時不會有信。
@@ -92,7 +92,7 @@ node .claude/skills/pm/relay.mjs plan <slug>
 3. 有失敗就把輸出加到 `relay.log.md` 最後，標題寫 `## PM：驗收失敗`，再用下一個輪次重跑：可以自動測試的錯誤從 `test` 開始，先補會失敗的測試；只有畫面的問題從 `code` 開始；規格有誤從 `plan` 開始。
 4. 向使用者回報做了什麼、測試的實際輸出、`[UI]` 逐項結果、各關結論、未解決事項，請使用者看 diff。
 5. **使用者同意後**，在 worktree 執行 `npm run spec:archive <slug>` 把規格併回 `openspec/specs/`，再跑一次 `npm run spec:check`，然後 commit。push、開 PR、合併各自都要使用者同意。
-6. 只關閉這次接力開的分頁，handle 記在 `relay.log.md` 每一段的「分頁」：`orca terminal close --terminal <handle> --tab`
+6. 確認這次接力開的分頁都已關閉，還開著的才手動關，不要關別的分頁。handle 記在 `relay.log.md` 每一段的「分頁」：`orca terminal close --terminal <handle> --tab`
 
 合併一律用 `git merge --no-ff`，每個 commit 都要保留：不要 squash、rebase、amend，也不要刪除分支。`relay.log.md` 含本機路徑，已由 `.gitignore` 排除，不要強制加入。
 

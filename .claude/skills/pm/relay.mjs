@@ -213,6 +213,8 @@ async function relay(gate, slug, round, pm) {
   }
   if (!to) mail(pm, `${slug} ${name}: ${verdict}`, `輪到 PM 處理，完整回覆在 ${log}`);
   console.log(`\n[relay] ${verdict} → ${to ? `${to[0]}-r${to[1]}` : 'PM'}`);
+  // 回覆已寫進 log，分頁用完就關；沒有結論時留著畫面給 PM 找原因
+  if (code === 0 && verdictOf(reply)) orca('terminal', 'close', '--terminal', process.env.ORCA_TERMINAL_HANDLE, '--tab');
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

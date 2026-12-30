@@ -11,6 +11,8 @@ enabled = true
 
 [features.network_proxy.domains]
 "registry.npmjs.org" = "allow"
+"ui.shadcn.com" = "allow"
+"magicui.design" = "allow"
 
 [mcp_servers.context7]
 url = "https://mcp.context7.com/mcp"

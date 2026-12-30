@@ -1,0 +1,17 @@
+# coding 關卡的沙箱：只能寫 worktree，只能連下列網域。
+# elevated 模式用另一個 Windows 帳號執行，讀不到裝在使用者 AppData 的 node。
+[windows]
+sandbox = "mxc"
+
+[sandbox_workspace_write]
+network_access = true
+
+[features.network_proxy]
+enabled = true
+
+[features.network_proxy.domains]
+"registry.npmjs.org" = "allow"
+
+[mcp_servers.context7]
+url = "https://mcp.context7.com/mcp"
+default_tools_approval_mode = "approve"

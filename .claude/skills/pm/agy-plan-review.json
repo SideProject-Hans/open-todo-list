@@ -1,5 +1,6 @@
 {
   "permissions": {
+    "allow": ["read_url(*)"],
     "deny": ["command(*)", "write_file(*)", "read_file(.git)", "execute_url(*)", "download_url(*)", "mcp(*)"]
   }
 }

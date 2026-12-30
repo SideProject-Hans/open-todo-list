@@ -1,0 +1,11 @@
+{
+  "name": "open-todo-list",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"test/*.test.js\""
+  },
+  "dependencies": {
+    "date-fns": "^4.4.0"
+  }
+}

@@ -2,77 +2,77 @@
 
 ## Purpose
 
-判斷一筆待辦是否已經超過到期日。以使用者本地時區的日曆日為準，不看時間，讓清單、看板等功能使用同一套逾期規則，不必各自處理時區與日期格式。
+Decides whether a todo is past its due date. It compares calendar days in the user's local time zone and ignores the time of day, so that lists, boards and other features share one overdue rule instead of each handling time zones and date formats.
 
 ## Requirements
 
-### Requirement: 以本地日曆日判斷逾期
+### Requirement: Decide overdue by local calendar day
 
-`isOverdue(dueDate, now)` MUST 在 `now` 的本地日曆日晚於 `dueDate` 時回傳 `true`，否則回傳 `false`。省略 `now` 時 MUST 使用目前時間。
+`isOverdue(dueDate, now)` MUST return `true` when the local calendar day of `now` is later than `dueDate`, and `false` otherwise. When `now` is omitted, it MUST use the current time.
 
-#### Scenario: 到期日隔天零時才算逾期
+#### Scenario: Overdue only from midnight on the day after the due date
 
-- **GIVEN** `dueDate` 是 `2026-01-15`，時區是 `Asia/Taipei`、`UTC` 或 `America/New_York`
-- **WHEN** `now` 是本地時間 1 月 14 日，或 1 月 15 日的任何時刻
-- **THEN** 回傳 `false`
-- **AND** `now` 是本地時間 1 月 16 日 00:00 時回傳 `true`
+- **GIVEN** `dueDate` is `2026-01-15` and the time zone is `Asia/Taipei`, `UTC` or `America/New_York`
+- **WHEN** `now` is January 14 local time, or any time on January 15
+- **THEN** it returns `false`
+- **AND** it returns `true` when `now` is January 16 00:00 local time
 
-#### Scenario: 同一時刻在台北已逾期，在紐約仍是到期日
+#### Scenario: The same instant is overdue in Taipei but still the due date in New York
 
-- **WHEN** `dueDate` 是 `2026-01-15`，`now` 是 `2026-01-15T17:00:00Z`
-- **THEN** 在 `Asia/Taipei` 回傳 `true`，在 `America/New_York` 回傳 `false`
+- **WHEN** `dueDate` is `2026-01-15` and `now` is `2026-01-15T17:00:00Z`
+- **THEN** it returns `true` in `Asia/Taipei` and `false` in `America/New_York`
 
-#### Scenario: 跨年後前一年的最後一天已逾期
+#### Scenario: The last day of the previous year is overdue after New Year
 
-- **WHEN** `dueDate` 是 `2025-12-31`，`now` 是本地時間 2026 年 1 月 1 日
-- **THEN** 回傳 `true`
+- **WHEN** `dueDate` is `2025-12-31` and `now` is January 1, 2026 local time
+- **THEN** it returns `true`
 
-#### Scenario: 省略 now 時使用今天的本地日期
+#### Scenario: Uses the local date of today when now is omitted
 
-- **WHEN** 只傳入 `dueDate`
-- **THEN** `2000-01-01` 回傳 `true`，`9999-12-31` 回傳 `false`
+- **WHEN** only `dueDate` is passed
+- **THEN** `2000-01-01` returns `true` and `9999-12-31` returns `false`
 
-#### Scenario: 聖保羅午夜切換日光節約時間時仍以隔天為逾期起點
+#### Scenario: Overdue still starts the next day when Sao Paulo switches to daylight saving time at midnight
 
-- **GIVEN** 時區是 `America/Sao_Paulo`，`dueDate` 是 `2018-11-04`，當天沒有 00:00
-- **WHEN** `now` 是本地時間 11 月 4 日 12:00
-- **THEN** 回傳 `false`
-- **AND** `now` 是本地時間 11 月 5 日 00:00 時回傳 `true`
+- **GIVEN** the time zone is `America/Sao_Paulo` and `dueDate` is `2018-11-04`, a day that has no 00:00
+- **WHEN** `now` is November 4 12:00 local time
+- **THEN** it returns `false`
+- **AND** it returns `true` when `now` is November 5 00:00 local time
 
-### Requirement: 只接受有效的到期日
+### Requirement: Accept only a valid due date
 
-`dueDate` MUST 是格式為 `YYYY-MM-DD` 而且實際存在的日期字串，否則 MUST 丟出 `RangeError`。
+`dueDate` MUST be a string in `YYYY-MM-DD` format for a date that really exists; otherwise it MUST throw `RangeError`.
 
-#### Scenario: 閏日可作為到期日
+#### Scenario: A leap day is a valid due date
 
-- **WHEN** `dueDate` 是 `2028-02-29`，`now` 是同一天
-- **THEN** 回傳 `false`，不丟出例外
+- **WHEN** `dueDate` is `2028-02-29` and `now` is the same day
+- **THEN** it returns `false` and does not throw
 
-#### Scenario: 無效的日期或格式會拋出 RangeError
+#### Scenario: An invalid date or format throws RangeError
 
-- **WHEN** `dueDate` 是空字串、`abc`、`2026-02-29`、`2026-13-01`、`2026-1-5`、`2026/01/15`、`2026-01-15T00:00:00`，或結尾多一個空白
-- **THEN** 丟出 `RangeError`
+- **WHEN** `dueDate` is an empty string, `abc`, `2026-02-29`, `2026-13-01`, `2026-1-5`, `2026/01/15`, `2026-01-15T00:00:00`, or has an extra trailing space
+- **THEN** it throws `RangeError`
 
-#### Scenario: 非字串的 dueDate 會拋出 RangeError
+#### Scenario: A non-string dueDate throws RangeError
 
-- **WHEN** `dueDate` 是 `undefined`、`null`、`Date` 或其他物件
-- **THEN** 丟出 `RangeError`
+- **WHEN** `dueDate` is `undefined`, `null`, a `Date` or another object
+- **THEN** it throws `RangeError`
 
-### Requirement: 只接受有效的目前時間
+### Requirement: Accept only a valid current time
 
-`now` MUST 是有效的 `Date` 或毫秒時間戳記，否則 MUST 丟出 `RangeError`。
+`now` MUST be a valid `Date` or a millisecond timestamp; otherwise it MUST throw `RangeError`.
 
-#### Scenario: 無效的 now 會拋出 RangeError
+#### Scenario: An invalid now throws RangeError
 
-- **WHEN** `now` 是 Invalid Date、字串或 `null`
-- **THEN** 丟出 `RangeError`
+- **WHEN** `now` is an Invalid Date, a string or `null`
+- **THEN** it throws `RangeError`
 
-#### Scenario: now 可使用毫秒時間戳記
+#### Scenario: now accepts a millisecond timestamp
 
-- **WHEN** `dueDate` 是 `2026-01-15`，`now` 是本地時間 1 月 16 日的毫秒時間戳記
-- **THEN** 回傳 `true`
+- **WHEN** `dueDate` is `2026-01-15` and `now` is the millisecond timestamp of January 16 local time
+- **THEN** it returns `true`
 
-#### Scenario: now 為五位數年份或西元前仍能比較日期
+#### Scenario: Dates still compare correctly when now has a five-digit or BC year
 
-- **WHEN** `now` 的年份是 10000 或 -2026（西元前 2027 年）
-- **THEN** 以實際的日期先後判斷，分別視為晚於 `9999-12-31` 與早於 `2026-01-15`
+- **WHEN** the year of `now` is 10000 or -2026 (2027 BC)
+- **THEN** it compares by actual date order: the first is later than `9999-12-31` and the second is earlier than `2026-01-15`

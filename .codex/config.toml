@@ -1,5 +1,5 @@
-# coding 關卡的沙箱：只能寫 worktree，只能連下列網域。
-# elevated 模式用另一個 Windows 帳號執行，讀不到裝在使用者 AppData 的 node。
+# Sandbox for the coding gate: it can write only to the worktree and connect only to the domains below.
+# The elevated mode runs as another Windows account, which cannot read a node installed in the user's AppData.
 [windows]
 sandbox = "mxc"
 

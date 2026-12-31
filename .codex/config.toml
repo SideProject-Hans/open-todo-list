@@ -8,6 +8,8 @@ network_access = true
 
 [features.network_proxy]
 enabled = true
+# The shadcn CLI prefers ALL_PROXY, and the SOCKS5 listener refuses its connections; the HTTP proxy applies the same domain list.
+enable_socks5 = false
 
 [features.network_proxy.domains]
 "registry.npmjs.org" = "allow"

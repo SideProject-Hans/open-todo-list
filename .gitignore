@@ -1,5 +1,7 @@
 .worktrees/
 node_modules/
+dist/
+.tmp/
 .npm-cache/
 .playwright-mcp/
 *.log.md

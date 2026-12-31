@@ -69,6 +69,15 @@
 - **WHEN** server 執行中，用瀏覽器開啟 `http://<本機的區域網路 IP>:4870`
 - **THEN** 瀏覽器顯示無法連線，而不是收到任何回應（包含 403）
 
+### Requirement: 看板不能被其他網頁嵌入
+
+看板頁面 MUST NOT 被任何其他網頁嵌入，包含同一台電腦上的其他網頁，否則其他網頁可以誘導使用者點擊看板而改到資料。頁面的回應 MUST 以標頭要求瀏覽器拒絕嵌入，MUST NOT 依賴瀏覽器對本機位址的其他限制。
+
+#### Scenario: 看板頁面的回應標頭禁止任何網頁嵌入
+
+- **WHEN** 分別以主機名稱 `127.0.0.1` 與 `localhost` 讀取頁面 `/`
+- **THEN** 都回傳 200，而且 `Content-Security-Policy` 標頭的值是 `frame-ancestors 'none'`
+
 ### Requirement: 只接受 JSON 物件
 
 新增與修改的內容 MUST 是 JSON 物件。媒體類型不是 `application/json` 時 MUST 回傳 415；JSON 格式錯誤或內容不是物件時 MUST 回傳 400。這些情況都 MUST NOT 改變資料。媒體類型 MUST 只看 `Content-Type` 第一個分號前的部分，後面的參數不影響結果，否則其他網站可以用 `text/plain; application/json` 繞過瀏覽器的跨來源檢查。

@@ -48,6 +48,8 @@ const response = await handle(new Request('http://127.0.0.1:4870/api/todos', {
 | `PATCH /api/todos/:id`、`PATCH /api/projects/:id` | 204，沒有內容 |
 | `DELETE /api/todos/:id`、`DELETE /api/projects/:id` | 204，沒有內容 |
 
+`GET /` 的回應另外帶有 `Content-Security-Policy: frame-ancestors 'none'`，值完全相同，結尾沒有分號。
+
 輸出的格式：
 
 - `projects` 的每一筆：`{ id, name }`
@@ -115,6 +117,7 @@ CREATE TABLE IF NOT EXISTS todos (
 - 媒體類型取 `Content-Type` 第一個分號前的部分，去除空白後與 `application/json` 完全相等才接受，不可用 `includes()`。瀏覽器判斷要不要 preflight 時會忽略分號後的參數，所以 `text/plain; application/json` 不經 preflight 就能送到 server。
 - `AUTOINCREMENT` 讓刪除後的 id 不會重複使用。`ON DELETE SET NULL` 讓刪除專案時待辦改為未分組。
 - 靜態檔案用固定的三筆對照表，不把網址拼成檔案路徑。路徑以 `import.meta.url` 為準，不受執行時的目前資料夾影響。收到請求時才讀檔，所以沒有建置過也能測 API。
+- 靜態檔案的回應一律加上 `'content-security-policy': "frame-ancestors 'none'"`，不必為 `/` 另寫判斷，`.js` 與 `.css` 帶著它沒有影響。不能改用 `index.html` 的 `<meta>`，瀏覽器不支援用它設定 `frame-ancestors`。不加 `X-Frame-Options`：目前的瀏覽器都支援 `frame-ancestors`。`src/server.js` 已會轉送所有回應標頭，不用改。
 - `:id` 只接受數字，其他視為路由不存在。
 - 排序由 SQL 處理，專案依 `id`：
   - `priority`：`ORDER BY priority, dueDate IS NULL, dueDate, id`
@@ -251,6 +254,14 @@ npx shadcn add --yes https://magicui.design/r/magic-card.json
 - 所有請求經過同一個函式：不是 2xx 就丟出 server 給的 `error`，連不上時丟出「無法連線到 server」。
 - 錯誤顯示在頁面上方 `role="alert"` 的橫幅，下次操作成功後消失；表單與詢問視窗內的錯誤顯示在視窗裡，避免被遮住。不另外加入 toast 套件。
 - 待辦表單、專案名稱表單用 `Dialog`，刪除詢問用 `AlertDialog`。`Dialog` 的開關由狀態控制，儲存成功才關閉。
+- 視窗內的操作已成功、只有重新取得資料失敗時，仍算成功並關閉視窗，避免重試時重複新增。做法是 `App` 傳給 `EditorDialog` 的 `refresh` 自己接住錯誤，`submit()` 不用改：
+
+```tsx
+refresh={() => refresh().catch(cause => setError(`修改已成功，但畫面沒有更新，請重新整理頁面：${message(cause)}`))}
+```
+
+  訊息要說明修改已成功，否則使用者看不到新卡片，會以為沒存到而再新增一次。不要改 `refresh()` 本身，初次載入、切換排序、勾選與拖曳仍要收到它的錯誤。
+- 新增待辦只有右上角的「新增待辦」按鈕。每欄底部的「新增卡片」由 `code` 移除：`web/board.tsx` 的按鈕、`add` 參數與 `Plus` 匯入，`web/app.tsx` 傳給 `Board` 的 `add`（`add()` 不再需要 `status` 參數，固定用 `todo`），以及 `web/index.css` 的 `.add-card` 樣式。
 - 日期用 `<Input type="date">`，不加入日曆元件。
 - `Select` 的 `Root` 要傳入 `items`，否則會顯示原始值（例如 `doing`）而不是「進行中」。「未分組」的值是 `null`。
 - 使用者輸入的文字一律由 React 顯示，不用 `dangerouslySetInnerHTML`。
@@ -294,8 +305,8 @@ npx shadcn add --yes https://magicui.design/r/magic-card.json
 
 - 欄位加上 `data-status`、卡片加上 `data-todo-id`、按鈕與勾選框加上 `data-control`。用一個函式在「目前狀態的欄位」內找該卡片的控制項。一定要限定欄位，因為離場中的舊卡片還留在舊的欄位。找不到（例如被篩選隱藏）就用「新增待辦」按鈕。
 - 勾選與取消勾選：重新取得資料並更新畫面後，把焦點放到新卡片的勾選框。只在焦點原本就在舊的勾選框時才做，避免使用者已移到別處又被拉回。
-- 編輯表單：儲存成功後先更新資料，再關閉視窗。`finalFocus` 用函式，儲存成功時回傳該卡片的編輯按鈕，取消時回傳 `true`（預設行為，回到開啟它的按鈕）。
-- 刪除詢問：`finalFocus` 用函式，確認刪除成功時回傳「新增待辦」按鈕，取消或按 Esc 時回傳 `true`。用「是否刪除成功」判斷，不要用按鈕是否還在 DOM 判斷，因為離場動畫期間它還在。
+- 編輯表單：儲存成功後先等資料更新完成或失敗，再關閉視窗。`finalFocus` 用函式，儲存成功時回傳該卡片的編輯按鈕，取消時回傳 `true`（預設行為，回到開啟它的按鈕）。更新失敗時畫面仍是舊資料，卡片還在原本的欄位，所以同一個函式會找到原位的編輯按鈕。新增表單則一律回到開啟它的按鈕。
+- 刪除詢問：`finalFocus` 用函式，確認刪除成功時回傳「新增待辦」按鈕，取消或按 Esc 時回傳 `true`。用「是否刪除成功」判斷，不要用按鈕是否還在 DOM 判斷，因為離場動畫期間它還在。刪除成功但更新失敗時舊卡片也還在，焦點同樣放到「新增待辦」按鈕。
 
 **外觀與光效**
 
@@ -334,7 +345,7 @@ npx shadcn add --yes https://magicui.design/r/magic-card.json
 - **資料放在家目錄**：worktree 會在合併後移除，資料放在 repo 內會一起遺失。用參數指定路徑而不用環境變數，是因為兩個平台的寫法相同。
 - **SQLite 而不是 JSON 檔**：寫入中斷時不會留下寫一半的檔案，不用自己處理。
 - **逾期由 server 計算**：直接重用 `isOverdue`，瀏覽器不必載入 `date-fns`。兩者在同一台電腦，時區相同。
-- **沒有帳號仍要擋外部網站**：瀏覽器內的任何網站都能對 `127.0.0.1` 送請求。只聽 `127.0.0.1` 擋掉區域網路；檢查 hostname 擋掉 DNS rebinding；要求 `application/json` 擋掉不經 preflight 的 `POST`；`PATCH`、`DELETE` 本來就要 preflight，而 server 不回傳任何 CORS 標頭。
+- **沒有帳號仍要擋外部網站**：瀏覽器內的任何網站都能對 `127.0.0.1` 送請求。只聽 `127.0.0.1` 擋掉區域網路；檢查 hostname 擋掉 DNS rebinding；要求 `application/json` 擋掉不經 preflight 的 `POST`；`PATCH`、`DELETE` 本來就要 preflight，而 server 不回傳任何 CORS 標頭。被嵌入的看板送出的是同源請求，以上都擋不住，所以另外用 `frame-ancestors 'none'` 禁止嵌入。
 
 ### 已查證
 
@@ -349,6 +360,11 @@ npx shadcn add --yes https://magicui.design/r/magic-card.json
 - `canvas-confetti` 沒有附型別，要另外安裝 `@types/canvas-confetti`。
 - `@dnd-kit/core`：放下的終點用 `getTransformAgnosticClientRect` 量測，會扣除元素自己的 `transform`；只傳 `duration` 與 `easing` 時，其他放下動畫的預設值不變，動畫期間原位的卡片是隱藏的；`DragOverlay` 必須一直掛著；`dropAnimation` 接受 `duration`、`easing` 或 `null`；`PointerSensor` 的 `distance`；`pointerWithin` 只在指標位於欄位內時才算碰到。
 - `canvas-confetti`：`origin` 是 0 到 1 的比例；`disableForReducedMotion` 預設是 `false`，要自己打開。
+
+審查後補充查證（MDN、Playwright 文件）：
+
+- `frame-ancestors 'none'` 禁止任何網頁嵌入，效果類似 `X-Frame-Options: DENY`；不會回退到 `default-src`，也不能用 `<meta>` 設定；各瀏覽器自 2018 年 1 月起都支援。
+- Playwright 的 `page.route()` 搭配 `route.abort()` 可讓指定網址的請求失敗，`page.unroute()` 可恢復。
 
 沿用先前已查證並通過審查的結果：
 
@@ -369,12 +385,15 @@ npx shadcn add --yes https://magicui.design/r/magic-card.json
 | 檔案 | 變更 | 關卡 |
 |---|---|---|
 | `test/todos.test.js`、`test/projects.test.js` | 補上三個還沒有測試的 Scenario：「新增待辦時忽略 id 和 overdue 與未知欄位」、「修改待辦時忽略 overdue 與未知欄位」、「新增與修改專案時忽略 id 與未知欄位」 | `test` |
+| `test/local-server.test.js` | 補上「看板頁面的回應標頭禁止任何網頁嵌入」 | `test` |
 | `src/app.js`、`src/server.js` | 新增 | `code` |
 | `index.html`、`vite.config.js`、`components.json`、`tsconfig.json` | 新增 | `code` |
 | `web/` | 新增，內容見「前端結構」 | `code` |
 | `package.json`、`package-lock.json` | 加上套件與 `build`、`prestart`、`start`、`pretest` | `code` |
 | `.gitignore` | 加上 `dist/`、`.tmp/` | `code` |
 | `README.md` | 新增 | `code` |
+
+除了 `test/local-server.test.js`，上表都已完成。審查後這一輪，`test` 只改 `test/local-server.test.js`，`code` 只改 `src/app.js`（標頭）、`web/app.tsx`、`web/board.tsx`、`web/index.css`。
 
 `src/overdue.js`、`test/overdue.test.js` 不變。`.codex/config.toml` 的兩個網域是 PM 已加入的。
 
@@ -471,6 +490,14 @@ node src/server.js .tmp/acceptance.db
 - 「執行 npm start 後可在本機網址開啟看板」要先刪除 `dist/`。它會用到真實的資料檔，只確認畫面與終端機訊息，不要新增或修改資料。
 - 動態效果用連續截圖比對動作的中間狀態，例如拖曳中不放開、勾選後 200 ms、放下後 100 ms。
 - 淺色系統與減少動態效果，用 Playwright 的 `page.emulateMedia({ colorScheme: 'light' })` 與 `page.emulateMedia({ reducedMotion: 'reduce' })`。
+- 重新取得資料失敗，用 Playwright 的 `page.route('**/api/data*', route => route.abort())` 模擬，用 `page.unroute('**/api/data*')` 恢復。這時 console 會有請求失敗的訊息，不算違反「正常操作時 console 沒有錯誤」。
+- 自動測試不經過 `src/server.js`，所以另外確認實際收到的標頭是 `frame-ancestors 'none'`，再從其他本機網址（例如 `http://localhost:5099`）的 `iframe` 載入看板，確認瀏覽器拒絕顯示：
+
+  ```text
+  node -e "fetch('http://127.0.0.1:4870').then(r => console.log(r.headers.get('content-security-policy')))"
+  ```
+
+- 每欄底部沒有「新增卡片」按鈕。
 - 動畫是否順暢、好看無法自動判斷，最後請使用者親自看一次。
 - 回報要寫明實際執行的平台與未驗證的平台；另一個平台未驗證不阻擋 commit。
 
@@ -482,6 +509,7 @@ node src/server.js .tmp/acceptance.db
 2. 建置時先檢查型別，所以前端有型別錯誤時，`npm start` 與 `npm test` 會直接停止。
 3. 滾動數字自己寫，不用 Magic UI 的元件，因為它在只差 1 筆時看不到滾動。Magic UI 只剩 `MagicCard`，而且要修改才能半透明。
 4. 控制項因刪除或篩選而消失時，鍵盤焦點移到「新增待辦」按鈕。
+5. 修改成功但重新取得資料失敗時，頁面上方的錯誤除了原因，也說明修改已成功並請使用者重新整理。
 
 使用者已同意、不必再問：Tailwind CSS v4、Base UI、`@dnd-kit/core`、`canvas-confetti`、`npm start` 每次先建置、勾選與拖曳到「完成」欄都噴彩帶而表單不噴、「減少動態效果」的範圍。
 

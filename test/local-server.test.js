@@ -138,6 +138,16 @@ test('回應不允許其他網站跨來源存取', async (t) => {
   assert.equal(preflight.headers.has('access-control-allow-origin'), false);
 });
 
+test('看板頁面的回應標頭禁止任何網頁嵌入', async (t) => {
+  const handle = memoryApp(t);
+
+  for (const hostname of ['127.0.0.1', 'localhost']) {
+    const response = await request(handle, '/', undefined, hostname);
+    assert.equal(response.status, 200, hostname);
+    assert.equal(response.headers.get('content-security-policy'), "frame-ancestors 'none'", hostname);
+  }
+});
+
 test('媒體類型不是 JSON 時回傳 415 且資料不變', async (t) => {
   const handle = memoryApp(t);
 

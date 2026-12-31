@@ -60,6 +60,19 @@ test('新增待辦時可指定所有欄位', async (t) => {
   assert.deepEqual(await readTodo(handle, id), { id, ...fields, overdue: false });
 });
 
+test('新增待辦時忽略 id 和 overdue 與未知欄位', async (t) => {
+  const handle = memoryApp(t);
+  const id = await createTodo(handle, {
+    title: '買牛奶', id: 999, overdue: true, color: 'red',
+  });
+
+  assert.notEqual(id, 999);
+  const todo = await readTodo(handle, id);
+  assert.equal(todo.title, '買牛奶');
+  assert.equal(todo.overdue, false);
+  assert.equal(Object.hasOwn(todo, 'color'), false);
+});
+
 test('修改標題時去除前後空白', async (t) => {
   const handle = memoryApp(t);
   const id = await createTodo(handle, { title: '舊標題' });
@@ -114,6 +127,21 @@ test('修改內容帶有別筆待辦的 id 時只改指定的那一筆', async (
   assert.equal(response.status, 204);
   assert.deepEqual(await readTodo(handle, firstId), { ...first, title: '新標題' });
   assert.deepEqual(await readTodo(handle, secondId), second);
+});
+
+test('修改待辦時忽略 overdue 與未知欄位', async (t) => {
+  const handle = memoryApp(t);
+  const id = await createTodo(handle, { title: '寫報告', status: 'todo', dueDate: null });
+  const before = await readTodo(handle, id);
+
+  const response = await requestJson(handle, 'PATCH', `/api/todos/${id}`, {
+    status: 'doing', overdue: true, color: 'red',
+  });
+
+  assert.equal(response.status, 204);
+  const todo = await readTodo(handle, id);
+  assert.equal(Object.hasOwn(todo, 'color'), false);
+  assert.deepEqual(todo, { ...before, status: 'doing', overdue: false });
 });
 
 test('空的修改內容不改變待辦', async (t) => {

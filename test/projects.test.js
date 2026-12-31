@@ -9,6 +9,26 @@ test('新增專案後讀到去除空白的名稱', async (t) => {
   assert.deepEqual((await readData(handle)).projects, [{ id, name: '工作' }]);
 });
 
+test('新增與修改專案時忽略 id 與未知欄位', async (t) => {
+  const handle = memoryApp(t);
+  const created = await requestJson(handle, 'POST', '/api/projects', {
+    name: '工作', id: 999, color: 'red',
+  });
+
+  assert.equal(created.status, 201);
+  const { id } = await created.json();
+  assert.ok(Number.isInteger(id));
+  assert.notEqual(id, 999);
+  assert.deepEqual((await readData(handle)).projects, [{ id, name: '工作' }]);
+
+  const updated = await requestJson(handle, 'PATCH', `/api/projects/${id}`, {
+    name: '公司', color: 'blue',
+  });
+
+  assert.equal(updated.status, 204);
+  assert.deepEqual((await readData(handle)).projects, [{ id, name: '公司' }]);
+});
+
 test('專案依建立順序列出', async (t) => {
   const handle = memoryApp(t);
   for (const name of ['乙', '甲', '丙']) {
